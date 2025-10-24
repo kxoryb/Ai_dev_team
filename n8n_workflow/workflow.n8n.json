@@ -1,0 +1,191 @@
+{
+  "name": "Taiga User Story to Tasks",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook-taiga",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID_WILL_BE_GENERATED_BY_N8N"
+    },
+    {
+      "parameters": {
+        "url": "http://localhost:1234/v1/chat/completions",
+        "options": {
+          "bodyParameters": {
+            "parameters": [
+              {
+                "name": "model",
+                "value": "local-model"
+              },
+              {
+                "name": "messages",
+                "value": "={{JSON.parse(`[{\"role\": \"system\", \"content\": \"You are a helpful assistant that breaks down user stories into a list of technical tasks. Respond with a JSON array of strings. For example: [\\\"Task 1\\\", \\\"Task 2\\\"]\"}, {\"role\": \"user\", \"content\": \"${$node[\"Set Prompt\"].json.prompt.replace(/\"/g, '\\\\\"')}\"}]`)}}"
+              },
+              {
+                "name": "temperature",
+                "value": 0.7
+              }
+            ]
+          }
+        }
+      },
+      "name": "Call LM Studio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 2,
+      "position": [
+        650,
+        300
+      ],
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "Loop Over Tasks",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 1,
+      "position": [
+        1050,
+        300
+      ],
+      "notes": "This node iterates over the array of tasks received from the LLM."
+    },
+    {
+      "parameters": {
+        "url": "https://api.taiga.io/api/v1/tasks",
+        "authentication": "headerAuth",
+        "options": {
+          "bodyParameters": {
+            "parameters": [
+              {
+                "name": "user_story",
+                "value": "={{$node[\"Webhook\"].json.body.data.id}}"
+              },
+              {
+                "name": "project",
+                "value": "={{$node[\"Webhook\"].json.body.data.project.id}}"
+              },
+              {
+                "name": "subject",
+                "value": "={{$json.json}}"
+              }
+            ]
+          }
+        }
+      },
+      "name": "Create Taiga Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_TAIGA_CREDENTIALS_ID",
+          "name": "Taiga API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const content = $json.body.choices[0].message.content;\nconst tasks = JSON.parse(content);\nreturn tasks.map(task => ({ json: task }));"
+      },
+      "name": "Parse LLM Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "prompt",
+              "value": "Разбей следующую пользовательскую историю на технические задачи. Верни только JSON массив строк. \n\nИстория: {{$node[\"Webhook\"].json.body.data.subject}}\n\nОписание: {{$node[\"Webhook\"].json.body.data.description}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set Prompt",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        450,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Set Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call LM Studio": {
+      "main": [
+        [
+          {
+            "node": "Parse LLM Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Tasks": {
+      "main": [
+        [
+          {
+            "node": "Create Taiga Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse LLM Response": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Prompt": {
+      "main": [
+        [
+          {
+            "node": "Call LM Studio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
